@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "scexplore3d"
+version = "0.1.0"
+description = "Explore 3D single-cell embeddings in Jupyter or in the browser."
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Robert Baber" }]
+requires-python = ">=3.10"
+keywords = ["single-cell", "scRNA-seq", "anndata", "scanpy", "umap", "visualization", "embedding", "3d"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Framework :: Jupyter",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = [
+    "numpy>=1.23",
+    "scipy>=1.9",
+    "scikit-learn>=1.1",
+    "anndata>=0.9",
+]
+
+[project.urls]
+Homepage = "https://github.com/rwbaber/scexplore3d"
+Issues = "https://github.com/rwbaber/scexplore3d/issues"
+
+[project.optional-dependencies]
+widget = ["anywidget>=0.9", "traitlets>=5"]
+umap = ["scanpy>=1.9"]
+pacmap = ["pacmap>=0.7"]
+all = ["anywidget>=0.9", "traitlets>=5", "scanpy>=1.9", "pacmap>=0.7"]
+
+[project.scripts]
+scexplore3d = "scexplore3d._cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scexplore3d"]
