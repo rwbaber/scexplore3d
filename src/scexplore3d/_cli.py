@@ -1,4 +1,4 @@
-"""Command line: ``scexplore3d html|apply|embed|list``."""
+"""Command line: ``scexplore3d serve|html|apply|embed|list``."""
 
 from __future__ import annotations
 
@@ -30,10 +30,27 @@ def _html(args) -> None:
         scores=scores, reference=None if args.reference == "self" else args.reference,
         layer=args.layer, use_raw=args.use_raw, max_cells=args.max_cells, initial_view=initial,
         title=args.title or Path(args.h5ad).stem, description=args.description,
-        genes=None if args.genes == ["none"] else (args.genes[0] if args.genes in (["auto"], ["all"]) else args.genes),
+        genes=None if args.genes == ["none"] else (args.genes[0] if args.genes in (["hvg"], ["all"]) else args.genes),
         score_kwargs={"n_directions": args.n_directions, "n_cells": args.score_cells, "n_neighbors": args.k},
     )
     print(f"Wrote {out}  ({out.stat().st_size / 1e6:.1f} MB). Open it in a browser.")
+
+
+def _serve(args) -> None:
+    from ._serve import serve
+
+    adata = _read(args.h5ad, need_matrix=True)
+    initial = None
+    if args.view:
+        from ._core import load_view
+
+        initial = load_view(args.view)
+    serve(
+        adata, args.keys, args.color, scores={"auto": "auto", "yes": True, "no": False}[args.scores],
+        reference=None if args.reference == "self" else args.reference, layer=args.layer, use_raw=args.use_raw,
+        max_cells=args.max_cells, initial_view=initial, title=args.title or Path(args.h5ad).stem,
+        port=args.port, open_browser=not args.no_browser,
+    )
 
 
 def _apply(args) -> None:
@@ -98,6 +115,21 @@ def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="scexplore3d", description="Explore 3D single-cell embeddings.")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    served = commands.add_parser("serve", help="open the viewer in a browser with live access to every gene")
+    served.add_argument("h5ad")
+    served.add_argument("-k", "--keys", nargs="+", help="obsm keys (default: all with >= 3 columns)")
+    served.add_argument("-c", "--color", nargs="+", help="obs columns and/or genes (default: categorical obs columns)")
+    served.add_argument("--scores", choices=["auto", "yes", "no"], default="yes", help="view scores (default: yes)")
+    served.add_argument("--reference", default="auto", help="obsm key whose neighbours to preserve (default: auto)")
+    served.add_argument("--layer")
+    served.add_argument("--use-raw", action="store_true")
+    served.add_argument("--max-cells", type=int, help="display a random subset")
+    served.add_argument("--view", help="view JSON to open at")
+    served.add_argument("--title")
+    served.add_argument("--port", type=int, default=8765)
+    served.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    served.set_defaults(func=_serve)
+
     html = commands.add_parser("html", help="write a standalone HTML viewer")
     html.add_argument("h5ad")
     html.add_argument("-o", "--output", help="output .html (default: <input>.scexplore3d.html)")
@@ -108,8 +140,8 @@ def main(argv=None) -> None:
     html.add_argument("--n-directions", type=int, default=400)
     html.add_argument("--score-cells", type=int, default=5000)
     html.add_argument("-n", "--k", type=int, default=15, help="neighbours per cell for scoring")
-    html.add_argument("--genes", nargs="+", default=["auto"],
-                      help="genes stored for search and signature scores: auto (default), all, none, or names")
+    html.add_argument("--genes", nargs="+", default=["none"],
+                      help="genes stored for search and signature scores: none (default), hvg, all, or names")
     html.add_argument("--layer")
     html.add_argument("--use-raw", action="store_true")
     html.add_argument("--max-cells", type=int, help="display a random subset (views still apply to all cells)")

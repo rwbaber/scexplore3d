@@ -142,10 +142,84 @@ def score_views(
     return result
 
 
-def best_view(adata, key: str, scores: dict | None = None, up=(0, 1, 0)) -> dict:
-    """View record for the best-scoring direction (runs ``score_views`` if needed)."""
+def _separation(neighbors: np.ndarray, codes: np.ndarray) -> float:
+    """Share of each cell's neighbours with its label, averaged per label, then over labels."""
+    valid = codes >= 0
+    same = (codes[neighbors] == codes[:, None]).mean(axis=1)
+    sums = np.bincount(codes[valid], weights=same[valid])
+    counts = np.bincount(codes[valid], minlength=len(sums))
+    present = counts > 0
+    return float(np.mean(sums[present] / counts[present])) if present.any() else float("nan")
+
+
+def label_scores(
+    adata,
+    key: str,
+    labels,
+    *,
+    dims=(0, 1, 2),
+    n_directions: int = 400,
+    n_neighbors: int = 15,
+    n_cells: int = 5000,
+    seed: int = 0,
+    store: bool = True,
+) -> dict:
+    """Score viewing directions by how well the categories of ``obs`` columns are separated.
+
+    For each direction, the score is the share of each cell's ``n_neighbors`` nearest
+    neighbours in 2D that have the same label, averaged per label and then over labels.
+    Unlike :func:`score_views`, this uses the annotations. Cells, directions and
+    settings are the same as in :func:`score_views` with the same arguments.
+
+    Returns ``{column: {"values", "value_3d", "best_direction", "best_value", ...}}``,
+    stored in ``adata.uns['scexplore3d']['label_scores'][key]`` when ``store``.
+    """
+    labels = [labels] if isinstance(labels, str) else list(labels)
+    coordinates = get_coordinates(adata, key, dims)
+    rng = np.random.default_rng(seed)
+    sample = np.sort(rng.choice(adata.n_obs, size=min(n_cells, adata.n_obs), replace=False))
+    points = normalize(coordinates)[sample]
+    k = min(n_neighbors, len(sample) - 1)
+    codes = {c: adata.obs[c].astype("category").cat.codes.to_numpy()[sample] for c in labels}
+    directions = hemisphere_directions(n_directions)
+    values = {c: np.empty(n_directions) for c in labels}
+    for index, direction in enumerate(directions):
+        neighbors = _neighbors_2d(points @ basis_from_direction(direction).T, k)
+        for c in labels:
+            values[c][index] = _separation(neighbors, codes[c])
+    neighbors_3d = _neighbors_nd(points, k)
+    result = {}
+    for c in labels:
+        best = int(np.argmax(values[c]))
+        result[c] = {
+            "metric": "label_separation", "labels": c, "embedding_key": key,
+            "embedding_sha256": sha256_array(coordinates), "dims": [int(d) for d in dims],
+            "n_neighbors": int(k), "n_cells": int(len(sample)), "seed": int(seed),
+            "directions": directions, "values": values[c],
+            "best_direction": directions[best], "best_value": float(values[c][best]),
+            "value_3d": _separation(neighbors_3d, codes[c]),
+        }
+    if store and not getattr(adata, "isbacked", False):
+        adata.uns.setdefault("scexplore3d", {}).setdefault("label_scores", {}).setdefault(key, {}).update(result)
+    return result
+
+
+def best_view(adata, key: str, scores: dict | None = None, up=(0, 1, 0), labels: str | None = None) -> dict:
+    """View record for the best-scoring direction (runs ``score_views`` if needed).
+
+    With ``labels`` (an ``obs`` column), the direction that best separates its
+    categories (:func:`label_scores`) instead of the label-free score.
+    """
     from ._core import make_view
 
+    if labels is not None and scores is None:
+        stored = adata.uns.get("scexplore3d", {}).get("label_scores", {}).get(key, {}).get(labels)
+        scores = stored if stored is not None else label_scores(adata, key, labels)[labels]
+    if labels is not None:
+        view = make_view(adata, key, direction=scores["best_direction"], up=up, dims=scores.get("dims", (0, 1, 2)))
+        view["score"] = {"metric": "label_separation", "labels": labels,
+                         "value": float(scores["best_value"]), "best_value": float(scores["best_value"])}
+        return view
     if scores is None:
         stored = adata.uns.get("scexplore3d", {}).get("scores", {}).get(key)
         scores = stored if stored is not None else score_views(adata, key)

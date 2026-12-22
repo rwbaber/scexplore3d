@@ -15,7 +15,8 @@ from ._core import (
 from ._embed import available_methods, embed_3d
 from ._html import write_html
 from ._payload import build_payload
-from ._score import best_view, score_view, score_views
+from ._score import best_view, label_scores, score_view, score_views
+from ._serve import serve
 from ._summary import summary
 from ._widget import ViewWidget, show
 
@@ -28,12 +29,14 @@ __all__ = [
     "check_view",
     "embed_3d",
     "find_embeddings",
+    "label_scores",
     "load_view",
     "make_view",
     "project",
     "save_view",
     "score_view",
     "score_views",
+    "serve",
     "summary",
     "show",
     "ViewWidget",

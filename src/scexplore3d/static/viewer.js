@@ -173,7 +173,9 @@ const TEMPLATE = `
   </div>
   <div class="va-side">
     <section class="va-score-box">
-      <h4>View score <span class="va-muted">(label-free)</span></h4>
+      <h4>View score <span class="va-score-mode"><button data-mode="free" aria-pressed="true"
+        title="Neighbours in the reference space (e.g. PCA) kept in 2D; does not use annotations">Label-free</button><button data-mode="labels"
+        aria-pressed="false" title="How well the categories of the current colour are separated in 2D">By colour</button></span></h4>
       <canvas class="va-map" title="Neighbour preservation for every viewing direction. Click or drag to look from there."></canvas>
       <div class="va-score-text"></div>
       <div class="va-row"><button class="va-best">Best view</button><button class="va-next">Next good view</button></div>
@@ -235,7 +237,9 @@ function render({ model, el }) {
   // ---------- state ----------
   const n = payload.n_display;
   const keys = Object.keys(payload.embeddings);
-  const colors = payload.colors || [];
+  // annotations first (the Colour menu), then genes from `color` (the gene box)
+  const colors = [...(payload.colors || []).filter((c) => !c.gene), ...(payload.colors || []).filter((c) => c.gene)];
+  const nPayloadColors = colors.filter((c) => !c.gene).length;
   const random = mulberry32(12345);
   const randomOrder = new Uint32Array(n);
   for (let i = 0; i < n; i++) randomOrder[i] = i;
@@ -247,9 +251,9 @@ function render({ model, el }) {
   const rotations = {};
   const state = {
     key: keys[0], R: identity(), flip: 1, zoom: 1, pan: [0, 0],
-    colorIndex: colors.length ? 0 : -1, labelFree: colors.length === 0, flat: false,
+    colorIndex: nPayloadColors ? 0 : -1, labelFree: nPayloadColors === 0, flat: false,
     hidden: {}, size: Math.max(1, Math.min(10, Math.sqrt(150000 / Math.max(n, 1)))),
-    alpha: 1, fog: 0.45, goodIndex: -1,
+    alpha: 1, fog: 0.45, goodIndex: -1, scoreMode: "free",
   };
   $(".va-size").value = state.size;
 
@@ -261,7 +265,6 @@ function render({ model, el }) {
 
   // ---------- colours and legend ----------
   const colorCache = {};
-  const nPayloadColors = colors.length;
   const isGene = (index) => index >= nPayloadColors;
   const gradientHtml = (entry) => {
     const stops = LUT.filter((_, i) => i % 32 === 0 || i === 255).map(rgbCss).join(",");
@@ -432,21 +435,35 @@ function render({ model, el }) {
 
   // ---------- label-free view scores ----------
   const mapCache = {};
+  function labelName() {
+    if (state.labelFree || state.colorIndex < 0 || isGene(state.colorIndex)) return null;
+    const entry = colors[state.colorIndex];
+    return entry.kind === "categorical" ? entry.name : null;
+  }
   function scoreInfo() {
     const entry = payload.scores && payload.scores[state.key];
     if (!entry) return null;
-    if (mapCache[state.key]) return mapCache[state.key];
-    const count = entry.values.length;
+    let values = entry.values, value3d = entry.value_3d, label = null;
+    if (state.scoreMode === "labels") {
+      label = labelName();
+      const stored = label && entry.labels && entry.labels[label];
+      if (!stored) return { missing: true, label };
+      values = stored.values;
+      value3d = stored.value_3d;
+    }
+    const cacheKey = `${state.key}|${label}`;
+    if (mapCache[cacheKey]) return mapCache[cacheKey];
+    const count = values.length;
     const directions = [];
     for (let i = 0; i < count; i++) directions.push(entry.directions.slice(i * 3, i * 3 + 3));
-    const low = Math.min(...entry.values), high = Math.max(...entry.values);
-    const ranked = [...entry.values.keys()].sort((a, b) => entry.values[b] - entry.values[a]);
+    const low = Math.min(...values), high = Math.max(...values);
+    const ranked = [...values.keys()].sort((a, b) => values[b] - values[a]);
     const good = [];
     for (const i of ranked) {
       if (good.every((g) => Math.abs(dot(directions[g], directions[i])) < Math.cos(25 * DEG))) good.push(i);
       if (good.length === 6) break;
     }
-    return (mapCache[state.key] = { entry, directions, low, high, ranked, good, image: null });
+    return (mapCache[cacheKey] = { entry, values, value3d, label, directions, low, high, ranked, good });
   }
   const canonical = () => (state.R[2][2] < 0 ? scaleV(state.R[2], -1) : state.R[2]);
   function nearestDirection(info, d) {
@@ -462,9 +479,16 @@ function render({ model, el }) {
   }
   function drawScores() {
     const info = scoreInfo();
-    $(".va-score-box").classList.toggle("va-empty", !info);
+    $(".va-score-box").classList.toggle("va-empty", !info || !!info.missing);
+    $(".va-score-box").classList.toggle("va-noscores", !info);
     if (!info) {
       $(".va-score-text").innerHTML = `<span class="va-muted">No view scores for this embedding. Compute them with <code>scexplore3d.score_views(adata, "${state.key}")</code> or pass <code>scores=True</code>.</span>`;
+      return;
+    }
+    if (info.missing) {
+      $(".va-score-text").innerHTML = info.label
+        ? `<span class="va-muted">No separation scores for <code>${info.label}</code>.</span>`
+        : `<span class="va-muted">Choose an annotation in the Colour menu (for example a cell type column) to score views by how well its categories are separated.</span>`;
       return;
     }
     const { dpr, size, c, r } = mapGeometry();
@@ -474,7 +498,7 @@ function render({ model, el }) {
     const dotRadius = (r / Math.sqrt(info.directions.length)) * 1.15;
     info.directions.forEach((d, i) => {
       const s = 1 / Math.sqrt(1 + d[2]);
-      const t = (info.entry.values[i] - info.low) / (info.high - info.low || 1);
+      const t = (info.values[i] - info.low) / (info.high - info.low || 1);
       ctx.fillStyle = rgbCss(MAP_LUT[Math.round(t * 255)]);
       ctx.beginPath(); ctx.arc(c + d[0] * s * r, c - d[1] * s * r, dotRadius, 0, TAU); ctx.fill();
     });
@@ -489,22 +513,26 @@ function render({ model, el }) {
     ctx.lineWidth = 1.5; ctx.strokeStyle = "#111"; ctx.beginPath(); ctx.arc(mx, my, 6, 0, TAU); ctx.stroke();
 
     const current = nearestDirection(info, d);
-    const value = info.entry.values[current];
+    const value = info.values[current];
     const rank = info.ranked.indexOf(current) + 1;
-    const extras = Object.entries(info.entry.native_2d || {})
+    const extras = info.label ? "" : Object.entries(info.entry.native_2d || {})
       .map(([k, v]) => `<div>${k} (native 2D): <b>${v.toFixed(3)}</b></div>`).join("");
+    const explain = info.label
+      ? `Separation of <code>${info.label}</code>: share of each cell's ${info.entry.n_neighbors} nearest neighbours in 2D with the same label, averaged over categories (${info.entry.n_cells.toLocaleString()} sampled cells).`
+      : `Fraction of each cell's ${info.entry.n_neighbors} nearest neighbours in <code>${info.entry.reference}</code> kept in 2D (${info.entry.n_cells.toLocaleString()} sampled cells).`;
     $(".va-score-text").innerHTML = `
       <div>This view: <b>${value.toFixed(3)}</b> <span class="va-muted">(rank ${rank}/${info.directions.length})</span></div>
       <div>Best view: <b>${info.high.toFixed(3)}</b> · worst: ${info.low.toFixed(3)}</div>
-      <div>3D embedding itself: <b>${info.entry.value_3d.toFixed(3)}</b></div>${extras}
-      <div class="va-muted">Fraction of each cell's ${info.entry.n_neighbors} nearest neighbours in <code>${info.entry.reference}</code> kept in 2D (${info.entry.n_cells.toLocaleString()} sampled cells).</div>`;
+      <div>3D embedding itself: <b>${info.value3d.toFixed(3)}</b></div>${extras}
+      <div class="va-muted">${explain}</div>`;
   }
   function currentScore() {
     const info = scoreInfo();
-    if (!info) return undefined;
+    if (!info || info.missing) return undefined;
     const i = nearestDirection(info, canonical());
     return {
-      metric: info.entry.metric, value: info.entry.values[i], best_value: info.high,
+      metric: info.label ? "label_separation" : info.entry.metric, labels: info.label || undefined,
+      value: info.values[i], best_value: info.high,
       rank: info.ranked.indexOf(i) + 1, n_directions: info.directions.length,
       reference: info.entry.reference, n_neighbors: info.entry.n_neighbors,
     };
@@ -587,7 +615,7 @@ function render({ model, el }) {
   embSelect.onchange = () => switchEmbedding(embSelect.value);
 
   const colorSelect = $(".va-color");
-  colors.forEach((c, i) => colorSelect.add(new Option(c.name, String(i))));
+  colors.forEach((c, i) => { if (!isGene(i)) colorSelect.add(new Option(c.name, String(i))); });
   colorSelect.add(new Option("— none —", "-1"));
   const geneOption = new Option("gene box", "gene");
   geneOption.hidden = true;
@@ -617,12 +645,13 @@ function render({ model, el }) {
   // Widget: Python looks up any gene and runs sc.tl.score_genes. Standalone page:
   // genes stored in the file (uint8 per gene), scored with the same method here.
   const expression = payload.expression || null;
-  const live = !standalone && typeof model.send === "function";
+  const live = typeof model.send === "function";  // widget or `scexplore3d serve`
   const geneNames = live ? payload.gene_names || [] : expression ? expression.genes : [];
   const geneInput = $(".va-genes"), geneList = $(".va-gene-list");
   geneList.id = "va-genes-" + Math.random().toString(36).slice(2);
   geneInput.setAttribute("list", geneList.id);
-  $(".va-gene-box").hidden = geneNames.length === 0;
+  $(".va-gene-box").hidden = geneNames.length === 0 && colors.length === nPayloadColors;
+  $(".va-gene-row").hidden = geneNames.length === 0;
   const exactGene = new Map(geneNames.map((g, i) => [g, i]));
   const lowerGene = new Map();
   geneNames.forEach((g, i) => { if (!lowerGene.has(g.toLowerCase())) lowerGene.set(g.toLowerCase(), i); });
@@ -731,7 +760,7 @@ function render({ model, el }) {
   function renderGeneBox() {
     const active = !state.labelFree && isGene(state.colorIndex) ? colors[state.colorIndex] : null;
     $(".va-gene-legend").innerHTML = active
-      ? `<div class="va-gene-name">${active.name.replace(/</g, "&lt;")}</div>${gradientHtml(active)}<p class="va-muted">${active.note.replace(/</g, "&lt;")}</p>`
+      ? `<div class="va-gene-name">${active.name.replace(/</g, "&lt;")}</div>${gradientHtml(active)}<p class="va-muted">${(active.note || "Expression").replace(/</g, "&lt;")}</p>`
       : "";
     const chips = $(".va-chips");
     chips.innerHTML = "";
@@ -808,16 +837,22 @@ function render({ model, el }) {
   $(".va-fog").oninput = (event) => { state.fog = Number(event.target.value); requestDraw(); };
   $(".va-reset").onclick = () => { state.R = identity(); state.flip = 1; state.zoom = 1; state.pan = [0, 0]; $(".va-mirror").setAttribute("aria-pressed", "false"); requestDraw(); };
 
+  $$(".va-score-mode button").forEach((button) => (button.onclick = () => {
+    state.scoreMode = button.dataset.mode;
+    state.goodIndex = -1;
+    $$(".va-score-mode button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+    requestDraw();
+  }));
   $(".va-best").onclick = () => {
     const info = scoreInfo();
-    if (!info) return;
+    if (!info || info.missing) return;
     state.goodIndex = 0;
     lookFrom(info.directions[info.good[0]]);
-    status("Best-scoring direction (spin, mirror or level freely: that does not change the score).");
+    status(info.label ? `Direction that best separates the categories of ${info.label}.` : "Best-scoring direction (spin, mirror or level freely: that does not change the score).");
   };
   $(".va-next").onclick = () => {
     const info = scoreInfo();
-    if (!info) return;
+    if (!info || info.missing) return;
     state.goodIndex = (state.goodIndex + 1) % info.good.length;
     lookFrom(info.directions[info.good[state.goodIndex]]);
     status(`Good view ${state.goodIndex + 1} of ${info.good.length} (at least 25° apart).`);
@@ -825,7 +860,7 @@ function render({ model, el }) {
   let mapDragging = false;
   const mapPick = (event) => {
     const info = scoreInfo();
-    if (!info) return;
+    if (!info || info.missing) return;
     const { c, r } = mapGeometry();
     const box = mapCanvas.getBoundingClientRect();
     const X = (event.clientX - box.left - c) / r, Y = -(event.clientY - box.top - c) / r;

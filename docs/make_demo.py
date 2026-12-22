@@ -110,7 +110,7 @@ def main() -> None:
     sx3.write_html(
         adata, OUT, keys=[f"X_{method}_3d" for method in METHODS],
         color=["cell_type", "cell_type_l1", "cell_type_l3", "donor", "day", "phase", *genes], use_raw=True,
-        title="scexplore3d demo: human PBMCs",
+        genes="hvg", title="scexplore3d demo: human PBMCs",
         description=(
             f"{adata.n_obs:,} human peripheral blood mononuclear cells from "
             '<a href="https://doi.org/10.1016/j.cell.2021.04.048">Hao et al., Cell 2021</a> '

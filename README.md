@@ -11,8 +11,8 @@ single offline HTML file, and save any view as exact 2D coordinates for your `An
 - **Genes and signatures:** type one gene to show its expression, or several genes to show a signature score (`sc.tl.score_genes` method).
 - **Any embedding:** any `obsm` entry with 3 or more columns. `embed_3d` computes one with UMAP, PaCMAP, t-SNE, PHATE, TriMap and others.
 - **Views:** save the current view as a small JSON file and apply it in Python to get the 2D coordinates of every cell.
-- **View scores:** each viewing direction gets a label-free score, shown as a map.
-- **Three ways to use it:** a Jupyter widget, a standalone HTML file and a command line.
+- **View scores:** each viewing direction gets a score, shown as a map: label-free, or by how well the categories of the current colour are separated.
+- **Four ways to use it:** a Jupyter widget, a local browser session, a standalone HTML file and a command line.
 
 ## Install
 
@@ -47,14 +47,24 @@ sc.pl.embedding(adata, basis="X_umap_3d_view", color="cell_type")
 In the widget, gene search reads every gene in `adata` (`X`, a layer or `raw`; use
 log-normalised values). Setting `w.view = sx3.best_view(adata, "X_umap_3d")` moves the camera.
 
+### Browser
+
+```python
+sx3.serve(adata)                     # or, in a terminal: scexplore3d serve data.h5ad
+```
+
+Opens the viewer in your browser, served from your computer. As in the widget, every gene is
+available. Stop it with Ctrl+C.
+
 ### Standalone HTML
 
 ```python
-sx3.write_html(adata, "explore.html")
+sx3.write_html(adata, "explore.html", color=["cell_type", "CD14", "MS4A1"])
 ```
 
-The file works offline and contains the highly variable genes for gene search
-(`genes=` selects others). Click **Save view** in the browser, then:
+The file works offline and can be shared. Genes named in `color` appear in the Genes box;
+`genes=[...]` or `genes="hvg"` stores more genes for search (about 1 byte per cell and gene).
+Click **Save view** in the browser, then:
 
 ```python
 sx3.apply_view(adata, "scexplore3d_view_X_umap_3d.json")
@@ -65,6 +75,7 @@ sx3.apply_view(adata, "scexplore3d_view_X_umap_3d.json")
 ```bash
 scexplore3d list data.h5ad
 scexplore3d embed data.h5ad -m umap -o data_3d.h5ad
+scexplore3d serve data_3d.h5ad
 scexplore3d html data_3d.h5ad -o explore.html
 scexplore3d apply data_3d.h5ad scexplore3d_view_X_umap_3d.json -o coords.csv   # or .npz / .h5ad
 ```
@@ -93,7 +104,7 @@ existing 2D UMAP. Method, parameters and package versions are recorded in
 | Level, Mirror | Make the longest axis horizontal; mirror left–right |
 | Flat 2D (random order) | Show the view as a plain 2D scatter plot |
 | Label-free | All cells in one colour |
-| Score map | Click or drag to look from any direction; Best view / Next good view jump to top-scoring directions |
+| Score map | Click or drag to look from any direction; Best view / Next good view jump to top-scoring directions. Label-free / By colour switches the score |
 | Genes box | One gene: expression. Several genes: signature score |
 | Save view, Use in Python, Load view, PNG | Export or load a view |
 
@@ -109,6 +120,11 @@ them before projecting (`strict=False` only warns). Applied views are recorded i
 cell's 15 nearest neighbours in a reference space (the representation behind
 `sc.pp.neighbors`, else `X_pca`) that are also among its 15 nearest neighbours in 2D,
 computed on 5,000 sampled cells. Cell annotations are not used.
+
+**Separation by colour.** For a categorical colour, the score is the share of each cell's 15
+nearest neighbours in 2D that have the same label, averaged per category and then over
+categories. `sx3.best_view(adata, "X_umap_3d", labels="cell_type")` returns the best view
+for this score in Python.
 
 ## License
 

@@ -27,8 +27,22 @@ INTRO = (
 )
 
 
-def viewer_html(payload: dict, description: str | None = None) -> str:
-    """Render a payload (see :func:`scexplore3d.build_payload`) to an HTML string."""
+# Page model for `scexplore3d serve`: gene requests go to the local server.
+LIVE_MODEL = """
+  on(name, handler) { (handlers[name] = handlers[name] || []).push(handler); }, off() {},
+  send(content) {
+    const reply = (message) => (handlers["msg:custom"] || []).forEach((handler) => handler(message));
+    fetch("genes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(content) })
+      .then((response) => response.json()).then(reply)
+      .catch(() => reply({ type: "error", message: "The scexplore3d server is not running." }));
+  },"""
+
+
+def viewer_html(payload: dict, description: str | None = None, live: bool = False) -> str:
+    """Render a payload (see :func:`scexplore3d.build_payload`) to an HTML string.
+
+    ``live`` makes a page for :func:`scexplore3d.serve` that asks the server for genes.
+    """
     script = (STATIC / "viewer.js").read_text()
     script = script.replace("export default { render };", "")
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
@@ -49,10 +63,11 @@ def viewer_html(payload: dict, description: str | None = None) -> str:
 <script type="module">
 {script}
 const state = {{ data: JSON.parse(document.getElementById("va-data").textContent), standalone: true, view: {{}} }};
+const handlers = {{}};
 const model = {{
   get: (name) => state[name],
   set: (name, value) => {{ state[name] = value; }},
-  save_changes() {{}}, on() {{}}, off() {{}},
+  save_changes() {{}},{LIVE_MODEL if live else " on() {}, off() {},"}
 }};
 render({{ model, el: document.getElementById("app") }});
 </script>
@@ -76,7 +91,7 @@ def write_html(
     title: str | None = None,
     description: str | None = None,
     score_kwargs: dict | None = None,
-    genes: str | list | None = "auto",
+    genes: str | list | None = None,
 ) -> Path:
     """Write a self-contained HTML viewer for the 3D embeddings in ``adata``.
 
@@ -95,9 +110,11 @@ def write_html(
     description
         Extra text (HTML allowed) shown under the title, e.g. the data source.
     genes
-        Genes stored in the file for gene search and signature scores. ``"auto"``
-        stores all genes if there are at most 3,000, else the highly variable genes
-        (``adata.var['highly_variable']``); ``"all"``, a list of names, or ``None``.
+        Genes stored in the file for gene search and signature scores: ``None``
+        (default; only the genes named in ``color``, shown in the gene box), a list
+        of names, ``"hvg"`` (the highly variable genes in ``adata.var``, at most
+        2,000) or ``"all"``. Each stored gene adds about 1 byte per cell. For live
+        access to every gene, use :func:`scexplore3d.serve` or the Jupyter widget.
         Values come from ``X``, ``layer`` or ``raw`` as they are (use log-normalised
         data) and are stored with 256 levels per gene.
     """

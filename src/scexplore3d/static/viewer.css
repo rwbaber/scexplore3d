@@ -53,7 +53,12 @@
   flex: 0 0 auto; display: grid; grid-template-columns: 170px 1fr; grid-template-rows: auto 1fr auto;
   column-gap: 14px; align-items: start;
 }
-.va-score-box h4 { grid-column: 1 / -1; }
+.va-score-box h4 { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.va-score-mode { display: inline-flex; }
+.va-root .va-score-mode button { font-size: 12px; font-weight: normal; padding: 1px 9px; border-radius: 0; }
+.va-root .va-score-mode button:first-child { border-radius: 6px 0 0 6px; }
+.va-root .va-score-mode button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.va-score-box.va-noscores .va-score-mode { display: none; }
 .va-score-box .va-map { grid-column: 1; grid-row: 2 / span 2; }
 .va-score-box .va-score-text { grid-column: 2; grid-row: 2; }
 .va-score-box .va-row { grid-column: 2; grid-row: 3; }

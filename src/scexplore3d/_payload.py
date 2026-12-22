@@ -19,7 +19,7 @@ DEFAULT_20 = [
     "#c49c94", "#f7b6d2", "#dbdb8d", "#9edae5", "#ad494a", "#8c6d31",
 ]
 MAX_CATEGORIES = 200
-AUTO_ALL_GENES = 3000
+MAX_HVG = 2000
 
 
 def _b64(values: np.ndarray) -> str:
@@ -121,7 +121,10 @@ def _color_entry(adata, name: str, sample: np.ndarray | None, layer, use_raw) ->
             return None
         values = _gene_values(adata, name, layer, use_raw)
         label = name + (f" ({layer})" if layer else "")
-    return continuous_entry(label, values if sample is None else values[sample])
+    entry = continuous_entry(label, values if sample is None else values[sample])
+    if entry is not None:
+        entry["gene"] = True
+    return entry
 
 
 def continuous_entry(label: str, values: np.ndarray) -> dict | None:
@@ -142,25 +145,25 @@ def continuous_entry(label: str, values: np.ndarray) -> dict | None:
 
 def _choose_genes(adata, genes, names: pd.Index, colors: list[str]) -> list[str]:
     if genes is None or genes is False:
-        return []
+        return []  # genes named in `color` are shown as ready-made colours
     if isinstance(genes, str) and genes == "all":
         chosen = [str(g) for g in names]
-    elif isinstance(genes, str) and genes == "auto":
-        if len(names) <= AUTO_ALL_GENES:
-            chosen = [str(g) for g in names]
-        elif "highly_variable" in adata.var.columns:
-            chosen = [str(g) for g in adata.var_names[adata.var["highly_variable"].to_numpy(dtype=bool)]]
-        else:
-            warnings.warn(
-                f"{len(names)} genes and no adata.var['highly_variable']: no genes stored for search. "
-                "Pass genes='all' or a list of genes.", stacklevel=3,
-            )
-            chosen = []
+    elif isinstance(genes, str) and genes == "hvg":
+        if "highly_variable" not in adata.var.columns:
+            raise ValueError("genes='hvg' needs adata.var['highly_variable'] (sc.pp.highly_variable_genes)")
+        var = adata.var[adata.var["highly_variable"].to_numpy(dtype=bool)]
+        if len(var) > MAX_HVG:  # keep the most variable genes
+            if "highly_variable_rank" in var.columns:
+                var = var.sort_values("highly_variable_rank")
+            elif "dispersions_norm" in var.columns:
+                var = var.sort_values("dispersions_norm", ascending=False)
+            var = var.iloc[:MAX_HVG]
+        chosen = [str(g) for g in var.index]
     else:
         chosen = [genes] if isinstance(genes, str) else [str(g) for g in genes]
     chosen += [c for c in colors if c not in adata.obs.columns]
     found, missing = resolve_genes(names, chosen)
-    if missing and not (isinstance(genes, str) and genes == "auto"):
+    if missing:
         warnings.warn(f"genes not found: {', '.join(missing[:10])}", stacklevel=3)
     return found
 
@@ -227,12 +230,13 @@ def build_payload(
     stored by :func:`scexplore3d.score_views` (when they match the embedding),
     ``False`` shows none.
 
-    ``genes``: genes stored for search and signature scores in the viewer.
-    ``"auto"`` stores all genes if there are at most 3,000, else the highly variable
-    genes; ``"all"``, a list of names, or ``None`` (no genes).
+    ``genes``: genes stored for search and signature scores in the viewer:
+    ``None`` (none), a list of names, ``"hvg"`` (highly variable genes, at most
+    2,000) or ``"all"``. Genes named in ``color`` appear in the gene box, not in
+    the colour menu.
     """
     from . import __version__
-    from ._score import score_views
+    from ._score import label_scores, score_views
 
     keys = find_embeddings(adata) if keys is None else ([keys] if isinstance(keys, str) else list(keys))
     if not keys:
@@ -268,8 +272,19 @@ def build_payload(
                 result = stored
         if result is not None:
             score_payload[key] = _scores_entry(result)
+            label_columns = [c for c in colors if c in adata.obs.columns and _is_categorical(adata.obs[c])]
+            if label_columns:
+                separation = label_scores(
+                    adata, key, label_columns, dims=result.get("dims", (0, 1, 2)),
+                    n_directions=len(result["values"]), n_neighbors=int(result["n_neighbors"]),
+                    n_cells=int(result["n_cells"]), seed=int(result.get("seed", 0)), store=False,
+                )
+                score_payload[key]["labels"] = {
+                    c: {"values": np.round(r["values"], 5).tolist(), "value_3d": r["value_3d"]} for c, r in separation.items()
+                }
 
     color_entries = [entry for name in colors if (entry := _color_entry(adata, name, sample, layer, use_raw))]
+    color_entries.sort(key=lambda entry: bool(entry.get("gene")))  # annotations first, then genes
     names, matrix = expression_source(adata, layer, use_raw)
     chosen = _choose_genes(adata, genes, names, colors)
     expression = _expression_entry(matrix, names, chosen, sample) if chosen else None
