@@ -34,7 +34,7 @@ LIVE_MODEL = """
     const reply = (message) => (handlers["msg:custom"] || []).forEach((handler) => handler(message));
     fetch("genes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(content) })
       .then((response) => response.json()).then(reply)
-      .catch(() => reply({ type: "error", message: "The scexplore3d server is not running." }));
+      .catch(() => reply({ type: "error", message: "The scExplore3D server is not running." }));
   },"""
 
 
@@ -46,7 +46,7 @@ def viewer_html(payload: dict, description: str | None = None, live: bool = Fals
     script = (STATIC / "viewer.js").read_text()
     script = script.replace("export default { render };", "")
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    title = html.escape(payload.get("title") or "scexplore3d")
+    title = html.escape(payload.get("title") or "scExplore3D")
     return f"""<!doctype html>
 <html lang="en">
 <head>

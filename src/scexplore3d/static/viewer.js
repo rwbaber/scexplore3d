@@ -1,4 +1,4 @@
-// scexplore3d viewer: orthographic WebGL2 point cloud with exact view export.
+// scExplore3D viewer: orthographic WebGL2 point cloud with exact view export.
 // Shared by the standalone HTML page and the anywidget Jupyter widget.
 // The screen coordinates ARE the saved projection: x = r0·p, y = r1·p for
 // normalised coordinates p, so what you see is exactly what you export.

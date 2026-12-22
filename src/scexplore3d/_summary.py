@@ -40,7 +40,7 @@ def summary(adata, view_key: str | None = None) -> None:
                          f" ({embedding.get('package', 'version unknown')})")
             lines.append(f"  parameters    {_format_params(embedding)}")
         else:
-            lines.append(f"  embedding     {key} (computed outside scexplore3d; method not recorded)")
+            lines.append(f"  embedding     {key} (computed outside scExplore3D; method not recorded)")
         mirrored = bool(view.get("mirrored", False))
         lines.append(f"  view          chosen {view.get('created', '?')}, mirrored: {'yes' if mirrored else 'no'}, "
                      f"direction {(np.round(np.asarray(view.get('view_direction', [np.nan] * 3), float), 3) + 0.0).tolist()}")

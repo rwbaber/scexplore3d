@@ -86,7 +86,7 @@ def serve(
     except OSError:  # port in use: take any free port
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"scexplore3d: serving {adata.n_obs:,} cells at {url}" + ("  (Ctrl+C to stop)" if block else ""))
+    print(f"scExplore3D: serving {adata.n_obs:,} cells at {url}" + ("  (Ctrl+C to stop)" if block else ""))
     if open_browser:
         webbrowser.open(url)
     if not block:
@@ -95,7 +95,7 @@ def serve(
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("scexplore3d: stopped")
+        print("scExplore3D: stopped")
     finally:
         server.server_close()
     return None

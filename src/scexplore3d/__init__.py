@@ -1,4 +1,4 @@
-"""scexplore3d: explore 3D single-cell embeddings in Jupyter or in the browser."""
+"""scExplore3D: explore 3D single-cell embeddings in Jupyter or in the browser."""
 
 __version__ = "0.1.0"
 

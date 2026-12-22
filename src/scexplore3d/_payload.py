@@ -290,7 +290,7 @@ def build_payload(
     expression = _expression_entry(matrix, names, chosen, sample) if chosen else None
     return {
         "scexplore3d_version": __version__,
-        "title": title or "scexplore3d",
+        "title": title or "scExplore3D",
         "n_cells": int(adata.n_obs),
         "n_display": int(adata.n_obs if sample is None else len(sample)),
         "cell_ids_sha256": sha256_cell_ids(adata),

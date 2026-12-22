@@ -1,4 +1,4 @@
-# scexplore3d
+# scExplore3D
 
 **Explore 3D single-cell embeddings in Jupyter or in the browser.**
 
@@ -16,10 +16,13 @@ single offline HTML file, and save any view as exact 2D coordinates for your `An
 
 ## Install
 
+Install directly from GitHub (needs `git`):
+
 ```bash
-pip install "scexplore3d[widget]"
-pip install "scexplore3d[widget] @ git+https://github.com/rwbaber/scexplore3d"  # development version
+pip install "scexplore3d[widget] @ git+https://github.com/rwbaber/scexplore3d"
 ```
+
+To update to the latest version, run the same command with `--force-reinstall --no-deps`.
 
 The core needs `numpy`, `scipy`, `scikit-learn` and `anndata`. Extras: `widget` (anywidget),
 `umap` (scanpy), `pacmap`, `all`. Other embedding packages are only needed if you use them.
